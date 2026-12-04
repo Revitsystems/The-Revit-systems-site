@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   createNewPost,
   fetchPosts,
+  fetchPostById,
   fetchPostStats,
   updateExistingPost,
   publishExistingPost,
@@ -14,45 +15,46 @@ import {
 // ogMetaController.ts for why.
 import { getPostOGMeta } from "@/controllers/ogMetaController.js";
 
-import { authenticate } from "@/middleware/authMiddleware.js";
+import { authenticate, optionalAuthenticate } from "@/middleware/authMiddleware.js";
+import { authorize } from "@/middleware/roleMiddleware.js";
 
 const router = Router();
+const staffRoles = authorize("admin", "editor", "author");
 
 // Open Graph meta route — public, no auth required.
-// Used by social media crawlers (WhatsApp, Twitter, LinkedIn) to read
-// og:title, og:description and og:image for a specific post.
 // Must be registered BEFORE /:id routes to avoid slug being parsed as an id.
 router.get("/og/:slug", getPostOGMeta);
 
 // Fetch a single published post by slug — public, no auth required.
-// Used by blog-post.js as a fallback when a visitor opens a shared
-// link with no matching post already cached in localStorage.
 // Must also be registered BEFORE /:id routes.
 router.get("/slug/:slug", fetchPostBySlug);
 
-// Get posts by status (published, draft, scheduled)
-// Query params: status, limit, offset
-router.get("/", fetchPosts);
+// Get stats (must come before /:id)
+router.get("/stats", authenticate, staffRoles, fetchPostStats);
 
-// Get stats
-router.get("/stats", authenticate, fetchPostStats);
+// Get posts — unauthenticated callers only receive published posts;
+// authenticated staff can filter by status (published, draft, scheduled, all).
+router.get("/", optionalAuthenticate, fetchPosts);
 
-// Create post (draft by default, or pass status: 'scheduled')
-router.post("/", authenticate, createNewPost);
+// Get single post by ID (staff)
+router.get("/:id", authenticate, staffRoles, fetchPostById);
+
+// Create post (draft by default, or pass status: 'scheduled' | 'published')
+router.post("/", authenticate, staffRoles, createNewPost);
 
 // Create scheduled post directly
-router.post("/schedule", authenticate, createScheduledPost);
+router.post("/schedule", authenticate, staffRoles, createScheduledPost);
 
 // Edit post
-router.put("/:id", authenticate, updateExistingPost);
+router.put("/:id", authenticate, staffRoles, updateExistingPost);
 
 // Schedule existing post
-router.patch("/:id/schedule", authenticate, scheduleExistingPost);
+router.patch("/:id/schedule", authenticate, staffRoles, scheduleExistingPost);
 
 // Publish post (works for draft or scheduled)
-router.patch("/:id/publish", authenticate, publishExistingPost);
+router.patch("/:id/publish", authenticate, staffRoles, publishExistingPost);
 
 // Delete post
-router.delete("/:id", authenticate, removePost);
+router.delete("/:id", authenticate, staffRoles, removePost);
 
 export default router;

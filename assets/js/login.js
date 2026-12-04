@@ -15,6 +15,15 @@ const state = {
 // TOAST NOTIFICATIONS
 // ============================================
 
+function escapeHtml(str) {
+  return String(str ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+}
+
 function showToast(message, type = "success", duration = 5000) {
   const container = document.getElementById("toast-container");
   const toast = document.createElement("div");
@@ -28,8 +37,8 @@ function showToast(message, type = "success", duration = 5000) {
   };
 
   toast.innerHTML = `
-        <i class="fas fa-${icons[type]}"></i>
-        <span>${message}</span>
+        <i class="fas fa-${icons[type] || "info-circle"}"></i>
+        <span>${escapeHtml(message)}</span>
     `;
 
   container.appendChild(toast);
@@ -142,6 +151,13 @@ async function loginUser(email, password) {
 
   try {
     await API.login(email, password);
+
+    const rememberMe = document.getElementById("remember-me")?.checked;
+    if (rememberMe) {
+      localStorage.setItem("rememberUser", email);
+    } else {
+      localStorage.removeItem("rememberUser");
+    }
 
     hideLoader();
     showToast("Login successful! Redirecting...", "success");

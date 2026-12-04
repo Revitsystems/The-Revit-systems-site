@@ -2,6 +2,7 @@ import { Router } from "express";
 import {
   fetchAllUsers,
   fetchUserById,
+  inviteUser,
   editUser,
   removeUser,
 } from "@/controllers/userController.js";
@@ -15,6 +16,9 @@ router.use(authenticate, authorize("admin"));
 
 // GET  /users          — paginated list with optional ?status= ?role= filters
 router.get("/", fetchAllUsers);
+
+// POST /users/invite   — admin creates user and sends password setup link
+router.post("/invite", inviteUser);
 
 // GET  /users/:id      — single user
 router.get("/:id", fetchUserById);

@@ -3,7 +3,7 @@ import crypto from "node:crypto";
 import bcrypt from "bcryptjs";
 import jwt from "jsonwebtoken";
 import { sanitize } from "@/utils/sanitize.js";
-import { createSession } from "@/models/sessionModel.js";
+import { createSession, revokeAllSessions } from "@/models/sessionModel.js";
 import {
   createUser,
   findUserByEmail,
@@ -23,6 +23,7 @@ import { notifyActiveAdmins } from "@/services/notificationService.js";
 import { passwordResetEmailHtml } from "@/utils/emailTemplates.js";
 import { FRONTEND_URL } from "@/utils/env.js";
 import { USER_STATUSES, isUserStatus } from "@/utils/constants.js";
+import { isValidEmail, isValidUuid } from "@/utils/validate.js";
 import { pool } from "@/config/db.js";
 
 // CHANGED, file-wide:
@@ -50,13 +51,32 @@ import { pool } from "@/config/db.js";
 export const register = async (req: Request, res: Response) => {
   const { first_name, last_name, email, password } = req.body;
 
-  if (!first_name || !last_name || !email || !password) {
+  if (
+    typeof first_name !== "string" ||
+    typeof last_name !== "string" ||
+    typeof email !== "string" ||
+    typeof password !== "string"
+  ) {
+    return res.status(400).json({ message: "Invalid input format" });
+  }
+
+  const cleanFirstName = sanitize(first_name).trim();
+  const cleanLastName = sanitize(last_name).trim();
+  const cleanEmail = email.trim().toLowerCase();
+
+  if (!cleanFirstName || !cleanLastName || !cleanEmail || !password) {
     return res.status(400).json({ message: "Missing fields" });
   }
 
-  const cleanFirstName = sanitize(first_name);
-  const cleanLastName = sanitize(last_name);
-  const cleanEmail = sanitize(email).trim().toLowerCase();
+  if (!isValidEmail(cleanEmail)) {
+    return res.status(400).json({ message: "Invalid email address" });
+  }
+
+  if (password.length < 8) {
+    return res
+      .status(400)
+      .json({ message: "Password must be at least 8 characters" });
+  }
 
   try {
     const existingUser = await findUserByEmail(cleanEmail);
@@ -71,7 +91,7 @@ export const register = async (req: Request, res: Response) => {
       cleanLastName,
       cleanEmail,
       hashedPassword,
-      "user",
+      "author",
       "pending"
     );
 
@@ -153,10 +173,15 @@ export const login = async (req: Request, res: Response) => {
       { expiresIn: "15m" }
     );
 
+    const isHttps =
+      req.secure ||
+      req.headers["x-forwarded-proto"] === "https" ||
+      process.env.NODE_ENV === "production";
+
     res.cookie("refreshToken", `${tokenId}.${rawRefreshToken}`, {
       httpOnly: true,
-      secure: true,
-      sameSite: "none",
+      secure: isHttps,
+      sameSite: isHttps ? "none" : "lax",
       path: "/auth/refresh",
       maxAge: 7 * 24 * 60 * 60 * 1000,
     });
@@ -226,8 +251,8 @@ export const requestPasswordReset = async (req: Request, res: Response) => {
 export const resetPassword = async (req: Request, res: Response) => {
   const { userId, token, newPassword } = req.body;
 
-  if (!userId || !token || !newPassword) {
-    return res.status(400).json({ message: "Missing required fields" });
+  if (!isValidUuid(userId) || typeof token !== "string" || !token || !newPassword) {
+    return res.status(400).json({ message: "Invalid or missing required fields" });
   }
 
   if (typeof newPassword !== "string" || newPassword.length < 8) {
@@ -258,7 +283,12 @@ export const resetPassword = async (req: Request, res: Response) => {
   }
 
   const incomingHash = crypto.createHash("sha256").update(token).digest("hex");
-  if (incomingHash !== tokenRecord.token_hash) {
+  const incomingBuf = Buffer.from(incomingHash, "hex");
+  const storedBuf = Buffer.from(tokenRecord.token_hash, "hex");
+  if (
+    incomingBuf.length !== storedBuf.length ||
+    !crypto.timingSafeEqual(incomingBuf, storedBuf)
+  ) {
     return res.status(400).json({ message: "Invalid reset token." });
   }
 
@@ -313,6 +343,10 @@ export const resetPassword = async (req: Request, res: Response) => {
 export const changeUserStatus = async (req: Request, res: Response) => {
   const { userId, status } = req.body;
 
+  if (!isValidUuid(userId)) {
+    return res.status(400).json({ message: "Invalid user ID format" });
+  }
+
   if (!isUserStatus(status)) {
     return res.status(400).json({
       message: `Invalid status type. Must be one of: ${USER_STATUSES.join(", ")}`,
@@ -324,6 +358,10 @@ export const changeUserStatus = async (req: Request, res: Response) => {
 
     if (!updatedUser) {
       return res.status(404).json({ message: "User not found" });
+    }
+
+    if (status === "suspended" || status === "pending") {
+      await revokeAllSessions(userId);
     }
 
     res.json({

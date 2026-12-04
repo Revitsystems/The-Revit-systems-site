@@ -4,6 +4,15 @@
    ============================================ */
 
 const Utils = {
+  escapeHtml: (value) => {
+    return String(value ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;")
+      .replace(/'/g, "&#39;");
+  },
+
   formatDate: (dateString) => {
     const date = new Date(dateString);
     return date.toLocaleDateString("en-US", {
@@ -83,7 +92,7 @@ const Utils = {
 
     toast.innerHTML = `
       <i class="fas fa-${icons[type] || "info-circle"}"></i>
-      <span>${message}</span>
+      <span>${Utils.escapeHtml(message)}</span>
     `;
 
     container.appendChild(toast);

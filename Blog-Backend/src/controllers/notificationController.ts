@@ -10,8 +10,9 @@ import {
 } from "@/models/notificationModel.js";
 import { CreateNotificationInput } from "@/types/notification.types.js";
 import { parsePagination, hasMorePage } from "@/utils/pagination.js";
-import { isValidRouteParam } from "@/utils/validate.js";
+import { isValidHttpUrl, isValidUuid } from "@/utils/validate.js";
 import { pickDefined } from "@/utils/pickDefined.js";
+import { sanitize } from "@/utils/sanitize.js";
 
 // ============================================
 // GET /notifications
@@ -55,22 +56,26 @@ export const fetchUnreadCount = async (req: Request, res: Response) => {
 export const sendNotification = async (req: Request, res: Response) => {
   const { userId, type, message, link } = req.body;
 
-  if (!userId || typeof userId !== "string") {
-    return res.status(400).json({ message: "userId is required" });
+  if (!isValidUuid(userId)) {
+    return res.status(400).json({ message: "Valid userId is required" });
   }
 
-  if (!type || typeof type !== "string") {
+  if (!type || typeof type !== "string" || sanitize(type).length === 0) {
     return res.status(400).json({ message: "type is required" });
   }
 
-  if (!message || typeof message !== "string") {
+  if (!message || typeof message !== "string" || sanitize(message).length === 0) {
     return res.status(400).json({ message: "message is required" });
+  }
+
+  if (link !== undefined && link !== null && String(link).trim() !== "" && !isValidHttpUrl(link)) {
+    return res.status(400).json({ message: "Invalid link URL" });
   }
 
   const input: CreateNotificationInput = {
     userId,
-    type,
-    message,
+    type: sanitize(type),
+    message: sanitize(message),
     ...pickDefined({ link }),
   };
 
@@ -90,7 +95,7 @@ export const markOneAsRead = async (req: Request, res: Response) => {
   const { id } = req.params;
   const userId = req.user!.id;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid notification ID" });
   }
 
@@ -130,7 +135,7 @@ export const removeNotification = async (req: Request, res: Response) => {
   const { id } = req.params;
   const userId = req.user!.id;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid notification ID" });
   }
 

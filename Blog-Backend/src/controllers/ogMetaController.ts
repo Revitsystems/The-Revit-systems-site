@@ -31,7 +31,10 @@ import { FRONTEND_URL } from "@/utils/env.js";
 // ============================================
 
 const CRAWLER_UA_REGEX =
-  /bot|facebookexternalhit|twitterbot|linkedinbot|whatsapp|slackbot|telegrambot|discordbot|pinterest|embedly|quora link preview|showyoubot|outbrain|w3c_validator/i;
+  /bot|crawler|spider|facebookexternalhit|facebot|meta-externalagent|twitterbot|linkedinbot|whatsapp|slackbot|telegrambot|discordbot|pinterest|embedly|quora link preview|showyoubot|outbrain|w3c_validator|applebot|skypeuripreview|vkshare|snapchat|redditbot/i;
+
+const DEFAULT_OG_IMAGE =
+  "https://res.cloudinary.com/dmvltush8/image/upload/v1760973008/without_bg_black_font_pjd8q9.png";
 
 const escapeHtml = (str: string): string =>
   str
@@ -77,9 +80,7 @@ export const getPostOGMeta = async (req: Request, res: Response) => {
   const description = escapeHtml(
     (post.excerpt || "").replace(/<[^>]+>/g, "").slice(0, 200)
   );
-  const image = escapeHtml(
-    post.featured_image || `${FRONTEND_URL}/assets/images/revit-og-default.png`
-  );
+  const image = escapeHtml(post.featured_image || DEFAULT_OG_IMAGE);
   const title = escapeHtml(`${post.title} — Revit Systems`);
   const safePostUrl = escapeHtml(postUrl);
 
@@ -97,6 +98,8 @@ export const getPostOGMeta = async (req: Request, res: Response) => {
   <meta property="og:title" content="${title}" />
   <meta property="og:description" content="${description}" />
   <meta property="og:image" content="${image}" />
+  <meta property="og:image:secure_url" content="${image}" />
+  <meta property="og:image:alt" content="${title}" />
   <meta property="og:image:width" content="1200" />
   <meta property="og:image:height" content="630" />
   <meta name="twitter:card" content="summary_large_image" />

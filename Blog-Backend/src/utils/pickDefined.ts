@@ -23,8 +23,8 @@
  */
 export function pickDefined<T extends Record<string, unknown>>(
   fields: T
-): Partial<T> {
-  const result: Partial<T> = {};
+): { [K in keyof T]?: Exclude<T[K], undefined> } {
+  const result: { [K in keyof T]?: Exclude<T[K], undefined> } = {};
 
   for (const key of Object.keys(fields) as (keyof T)[]) {
     const value = fields[key];
@@ -32,13 +32,13 @@ export function pickDefined<T extends Record<string, unknown>>(
     if (typeof value === "string") {
       const trimmed = value.trim();
       if (trimmed.length > 0) {
-        result[key] = trimmed as T[typeof key];
+        result[key] = trimmed as Exclude<T[typeof key], undefined>;
       }
       continue;
     }
 
     if (value !== undefined && value !== null) {
-      result[key] = value as T[typeof key];
+      result[key] = value as Exclude<T[typeof key], undefined>;
     }
   }
 

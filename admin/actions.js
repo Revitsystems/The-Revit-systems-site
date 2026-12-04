@@ -127,6 +127,7 @@ const Actions = {
       formData.category || "Uncategorized";
 
     // Store form data so confirmSchedule can use it without re-uploading
+    AppState.schedulingPostId = null;
     AppState.pendingFormData = formData;
 
     document.getElementById("schedule-post-modal").classList.remove("hidden");
@@ -136,6 +137,24 @@ const Actions = {
     const scheduleDate = document.getElementById("schedule-date").value;
     if (!scheduleDate) {
       Utils.showToast("Please select a date and time", "warning");
+      return;
+    }
+
+    // Rescheduling an existing post from the table
+    if (AppState.schedulingPostId) {
+      const targetId = AppState.schedulingPostId;
+      Utils.showLoader();
+      try {
+        await API.schedulePost(targetId, scheduleDate);
+        Utils.showToast("Schedule updated successfully", "success");
+        AppState.schedulingPostId = null;
+        document.getElementById("schedule-post-modal").classList.add("hidden");
+        Renderers.renderPostsTable();
+      } catch (error) {
+        Utils.showToast(error.message || "Failed to update schedule", "error");
+      } finally {
+        Utils.hideLoader();
+      }
       return;
     }
 
@@ -210,7 +229,7 @@ const Actions = {
   // admins see properly formatted text instead of raw HTML tags.
   // Also restores the post's current featured image into the preview so
   // it can be swapped out — previously there was no way to change it.
-  editPost: (id) => {
+  editPost: async (id) => {
     const post = AppState.posts.find((p) => p.id === id);
     if (!post) return;
 
@@ -226,6 +245,8 @@ const Actions = {
       AppState.editEditor.root.innerHTML = post.content || "";
     }
 
+    await Renderers.renderCategoryOptions();
+
     document.getElementById("edit-category").value =
       post.category_id || post.category || "";
     document.getElementById("edit-status-display").textContent = post.status;
@@ -240,11 +261,10 @@ const Actions = {
     const preview = document.getElementById("edit-image-preview");
     if (preview) {
       preview.innerHTML = AppState.editFeaturedImageUrl
-        ? `<img src="${AppState.editFeaturedImageUrl}" alt="Featured image">`
+        ? `<img src="${Utils.escapeHtml(AppState.editFeaturedImageUrl)}" alt="Featured image">`
         : `<i class="fas fa-cloud-upload-alt"></i><p>Click to upload image</p>`;
     }
 
-    Renderers.renderCategoryOptions();
     document.getElementById("edit-modal").classList.remove("hidden");
   },
 
@@ -320,6 +340,9 @@ const Actions = {
     const post = AppState.posts.find((p) => p.id === id);
     if (!post) return;
 
+    AppState.schedulingPostId = id;
+    AppState.pendingFormData = null;
+
     document.getElementById("schedule-preview-title").textContent = post.title;
     document.getElementById("schedule-preview-category").textContent =
       post.category || "";
@@ -327,22 +350,6 @@ const Actions = {
       ? new Date(post.scheduled_date).toISOString().slice(0, 16)
       : "";
     document.getElementById("schedule-post-modal").classList.remove("hidden");
-
-    document.getElementById("confirm-schedule-btn").onclick = async () => {
-      const newDate = document.getElementById("schedule-date").value;
-      if (!newDate) return;
-      Utils.showLoader();
-      try {
-        await API.schedulePost(id, newDate);
-        Utils.showToast("Schedule updated successfully", "success");
-        document.getElementById("schedule-post-modal").classList.add("hidden");
-        Renderers.renderPostsTable();
-      } catch (error) {
-        Utils.showToast(error.message || "Failed to update schedule", "error");
-      } finally {
-        Utils.hideLoader();
-      }
-    };
   },
 
   // ==================
@@ -555,8 +562,11 @@ const Actions = {
     }
     Utils.showLoader();
     try {
-      await API.inviteUser(email, role);
-      Utils.showToast("User registered with pending status", "success");
+      const result = await API.inviteUser(email, role);
+      Utils.showToast(
+        result.message || "User invited successfully",
+        result.emailSent === false ? "warning" : "success"
+      );
       document.getElementById("invite-user-modal").classList.add("hidden");
       document.getElementById("invite-form").reset();
       Renderers.renderUsers();

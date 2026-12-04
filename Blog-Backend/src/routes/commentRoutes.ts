@@ -22,7 +22,12 @@ export const postCommentRouter = Router({ mergeParams: true });
 postCommentRouter.get("/", fetchApprovedComments);
 
 // POST /posts/:postId/comments — staff comment (authenticated)
-postCommentRouter.post("/", authenticate, postStaffComment);
+postCommentRouter.post(
+  "/",
+  authenticate,
+  authorize("admin", "editor", "author"),
+  postStaffComment
+);
 
 // POST /posts/:postId/comments/guest — guest comment (public)
 postCommentRouter.post("/guest", postGuestComment);
@@ -45,7 +50,12 @@ commentRouter.get(
 commentRouter.get("/:id/replies", fetchCommentReplies);
 
 // POST /comments/:id/reply — staff reply to a comment
-commentRouter.post("/:id/reply", authenticate, replyToComment);
+commentRouter.post(
+  "/:id/reply",
+  authenticate,
+  authorize("admin", "editor", "author"),
+  replyToComment
+);
 
 // PATCH /comments/:id/status — admin moderation
 commentRouter.patch(

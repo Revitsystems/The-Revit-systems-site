@@ -23,3 +23,25 @@ export const passwordResetEmailHtml = (resetLink: string): string => `
     <p style="font-size:0.75rem;color:#aaa;">Revit Systems · revitsystems@gmail.com</p>
   </div>
 `;
+
+export const userInviteEmailHtml = (
+  inviteLink: string,
+  role: string
+): string => `
+  <div style="font-family:sans-serif;max-width:560px;margin:0 auto;padding:24px;border:1px solid #eee;border-radius:8px;">
+    <h2 style="color:#d17609;">You're Invited to Revit Systems</h2>
+    <p>An administrator has created a <strong>${role}</strong> account for you on the Revit Systems Blog Admin Dashboard.</p>
+    <p>Click the button below to set your password and activate access. This link is valid for <strong>24 hours</strong>.</p>
+    <p style="margin:32px 0;">
+      <a href="${inviteLink}"
+         style="background:#d17609;color:#fff;padding:12px 24px;border-radius:6px;text-decoration:none;font-weight:600;display:inline-block;">
+        Set Password &amp; Sign In
+      </a>
+    </p>
+    <p style="font-size:0.85rem;color:#666;">
+      If you weren't expecting this invitation, you can safely ignore this email.
+    </p>
+    <hr style="border:none;border-top:1px solid #eee;margin:24px 0;"/>
+    <p style="font-size:0.75rem;color:#aaa;">Revit Systems · revitsystems@gmail.com</p>
+  </div>
+`;

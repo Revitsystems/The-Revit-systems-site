@@ -4,11 +4,19 @@ import dotenv from "dotenv";
 
 dotenv.config();
 
+const useSsl = process.env.DATABASE_SSL !== "false";
+const rejectUnauthorized =
+  process.env.DB_SSL_REJECT_UNAUTHORIZED === "true" ||
+  Boolean(process.env.DB_SSL_CA);
+
 export const pool = new Pool({
   connectionString: process.env.DATABASE_URL,
-  ssl: {
-    rejectUnauthorized: false,
-  },
+  ssl: useSsl
+    ? {
+        rejectUnauthorized,
+        ...(process.env.DB_SSL_CA ? { ca: process.env.DB_SSL_CA } : {}),
+      }
+    : false,
   max: 10,
   // Supabase's Session Pooler holds one dedicated backend connection per
   // client connection (closer to a direct connection than the Transaction

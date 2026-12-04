@@ -1,5 +1,3 @@
-import { Request } from "express";
-
 export interface ParsedPagination {
   limit: number;
   offset: number;
@@ -15,12 +13,23 @@ export interface ParsedPagination {
  * 10 instead of 20 — pass a defaultLimit override for cases like that
  * rather than re-deriving the whole block.
  */
+export interface PaginationQueryLike {
+  limit?: string | unknown;
+  offset?: string | unknown;
+}
+
 export const parsePagination = (
-  req: Request,
+  req: { query: PaginationQueryLike },
   defaultLimit = 20
 ): ParsedPagination => {
-  const limit = Number(req.query.limit) || defaultLimit;
-  const offset = Number(req.query.offset) || 0;
+  const rawLimit = Number(req.query.limit);
+  const rawOffset = Number(req.query.offset);
+  const limit =
+    Number.isFinite(rawLimit) && rawLimit > 0
+      ? Math.min(Math.floor(rawLimit), 100)
+      : defaultLimit;
+  const offset =
+    Number.isFinite(rawOffset) && rawOffset >= 0 ? Math.floor(rawOffset) : 0;
   return { limit, offset };
 };
 

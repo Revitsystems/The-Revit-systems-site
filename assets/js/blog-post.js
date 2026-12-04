@@ -11,6 +11,53 @@
 const imgFallback =
   "https://images.unsplash.com/photo-1519389950473-47ba0277781c?w=900&q=80";
 
+const escapeHtml = (value) =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+const safeImageUrl = (url) => {
+  if (typeof url !== "string" || !url.trim()) return imgFallback;
+  try {
+    const parsed = new URL(url, window.location.origin);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.href
+      : imgFallback;
+  } catch {
+    return imgFallback;
+  }
+};
+
+const sanitizePostHtml = (html) => {
+  if (window.DOMPurify && typeof window.DOMPurify.sanitize === "function") {
+    return window.DOMPurify.sanitize(html, {
+      USE_PROFILES: { html: true },
+      FORBID_TAGS: ["style", "iframe", "object", "embed", "form"],
+    });
+  }
+  const doc = new DOMParser().parseFromString(String(html ?? ""), "text/html");
+  doc
+    .querySelectorAll("script, style, iframe, object, embed, form")
+    .forEach((el) => el.remove());
+  doc.querySelectorAll("*").forEach((el) => {
+    for (const attr of Array.from(el.attributes)) {
+      const name = attr.name.toLowerCase();
+      if (name.startsWith("on") || name === "style") {
+        el.removeAttribute(attr.name);
+      } else if (
+        (name === "href" || name === "src") &&
+        /^\s*(?:javascript|data|vbscript):/i.test(attr.value)
+      ) {
+        el.removeAttribute(attr.name);
+      }
+    }
+  });
+  return doc.body.innerHTML;
+};
+
 /* ---- Normalise API field names ---- */
 const normalise = (p) => {
   if (!p) return null;
@@ -205,15 +252,19 @@ document.addEventListener("DOMContentLoaded", async () => {
     return;
   }
 
-  /* ---- Track the view ---- */
-  if (post.id) trackView(post.id);
+  /* ---- Track the view & bootstrap comments once post is resolved ---- */
+  if (post.id) {
+    trackView(post.id);
+    fetchComments(post.id);
+    setupCommentForm(post.id);
+  }
 
   /* ---- Populate article ---- */
   document.title = `${post.title} — Revit Systems`;
 
   const heroImg = document.getElementById("postHeroImg");
-  heroImg.src = post.cover_image_url || imgFallback;
-  heroImg.alt = post.title;
+  heroImg.src = safeImageUrl(post.cover_image_url);
+  heroImg.alt = post.title || "";
   heroImg.onerror = () => {
     heroImg.src = imgFallback;
   };
@@ -228,8 +279,8 @@ document.addEventListener("DOMContentLoaded", async () => {
     post.content || post.excerpt || ""
   );
   document.getElementById("postBody").innerHTML = post.content
-    ? post.content
-    : `<p>${post.excerpt || ""}</p>`;
+    ? sanitizePostHtml(post.content)
+    : `<p>${escapeHtml(post.excerpt || "")}</p>`;
 
   /* ---- Share URLs ---- */
   const slug = post.slug; // from localStorage selectedPost
@@ -241,7 +292,11 @@ document.addEventListener("DOMContentLoaded", async () => {
   // <head> (which is what was happening before — window.location.href was
   // always just the bare page URL with no slug, so crawlers got the logo
   // + generic text).
-  const shareableUrl = `https://the-revit-systems-site-2p44.onrender.com/posts/og/${slug}`;
+  const baseApiUrl =
+    typeof window.baseURL !== "undefined" && window.baseURL
+      ? window.baseURL
+      : "https://the-revit-systems-site-2p44.onrender.com";
+  const shareableUrl = `${baseApiUrl}/posts/og/${encodeURIComponent(slug)}`;
   const pageUrl = encodeURIComponent(shareableUrl);
   const pageTitle = encodeURIComponent(post.title);
   const twitterUrl = `https://twitter.com/intent/tweet?url=${pageUrl}&text=${pageTitle}`;
@@ -335,29 +390,37 @@ document.addEventListener("DOMContentLoaded", async () => {
     document.getElementById("suggestedSegment").style.display = "none";
   } else {
     suggestedGrid.innerHTML = suggested
-      .map((p) => {
-        const safe = JSON.stringify(p).replace(/"/g, "&quot;");
-        const img = p.cover_image_url || imgFallback;
+      .map((p, idx) => {
+        const img = safeImageUrl(p.cover_image_url);
+        const title = escapeHtml(p.title);
+        const cat = escapeHtml(p.category || "Article");
         return `
-              <div class="post-suggested-card" onclick="navigateTo(${safe})">
+              <div class="post-suggested-card" data-suggested-index="${idx}">
                 <div class="post-suggested-img-wrap">
                   <img
                     class="post-suggested-img"
-                    src="${img}"
-                    alt="${p.title}"
+                    src="${escapeHtml(img)}"
+                    alt="${title}"
                     onerror="this.src='${imgFallback}'"
                     loading="lazy"
                   />
                 </div>
                 <div class="post-suggested-body">
-                  <span class="post-suggested-tag">${
-                    p.category || "Article"
-                  }</span>
-                  <h3 class="post-suggested-card-title">${p.title}</h3>
+                  <span class="post-suggested-tag">${cat}</span>
+                  <h3 class="post-suggested-card-title">${title}</h3>
                 </div>
               </div>`;
       })
       .join("");
+
+    suggestedGrid
+      .querySelectorAll("[data-suggested-index]")
+      .forEach((card) => {
+        card.addEventListener("click", () => {
+          const idx = Number(card.dataset.suggestedIndex);
+          if (suggested[idx]) navigateTo(suggested[idx]);
+        });
+      });
   }
 
   /* ---- Sticky continue reading strip ---- */
@@ -482,11 +545,11 @@ const buildReplyEl = (r) => {
           <div class="rv-reply-avatar">RS</div>
           <div class="rv-reply-body">
             <div class="rv-reply-meta">
-              <span class="rv-reply-name">${name}</span>
+              <span class="rv-reply-name">${escapeHtml(name)}</span>
               <span class="rv-reply-badge">Staff</span>
-              <span class="rv-reply-date">${date}</span>
+              <span class="rv-reply-date">${escapeHtml(date)}</span>
             </div>
-            <p class="rv-reply-text">${r.comment_text}</p>
+            <p class="rv-reply-text">${escapeHtml(r.comment_text)}</p>
           </div>`;
   return div;
 };
@@ -520,18 +583,18 @@ const buildCommentEl = (c) => {
   repliesDiv.className = "rv-comment-replies";
 
   div.innerHTML = `
-          <div class="rv-comment-avatar reader">${initStr}</div>
+          <div class="rv-comment-avatar reader">${escapeHtml(initStr)}</div>
           <div class="rv-comment-body">
             <div class="rv-comment-meta">
-              <span class="rv-comment-name">${name}</span>
-              <span class="rv-comment-date">${date}</span>
+              <span class="rv-comment-name">${escapeHtml(name)}</span>
+              <span class="rv-comment-date">${escapeHtml(date)}</span>
               ${
                 pending
                   ? '<span class="rv-comment-pending">Pending review</span>'
                   : ""
               }
             </div>
-            <p class="rv-comment-text">${c.comment_text}</p>
+            <p class="rv-comment-text">${escapeHtml(c.comment_text)}</p>
           </div>`;
 
   div.querySelector(".rv-comment-body").appendChild(repliesDiv);
@@ -721,17 +784,3 @@ const setupCommentForm = (postId) => {
     }
   });
 };
-
-/* ---- Bootstrap comments once the post is known ---- */
-document.addEventListener("DOMContentLoaded", () => {
-  const raw = (() => {
-    try {
-      return JSON.parse(localStorage.getItem("selectedPost"));
-    } catch {
-      return null;
-    }
-  })();
-  if (!raw || !raw.id) return;
-  fetchComments(raw.id);
-  setupCommentForm(raw.id);
-});

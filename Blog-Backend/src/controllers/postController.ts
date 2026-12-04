@@ -1,5 +1,4 @@
 import { Request, Response } from "express";
-import { PaginationRequest } from "@/types/pagination.types.js";
 import {
   createPost,
   getPosts,
@@ -13,18 +12,21 @@ import {
 } from "@/models/postModel.js";
 import { notifyRoles, notifyUser } from "@/services/notificationService.js";
 import { parsePagination, hasMorePage } from "@/utils/pagination.js";
-import { isValidRouteParam } from "@/utils/validate.js";
+import { sanitize, sanitizeHtml } from "@/utils/sanitize.js";
+import {
+  isValidHttpUrl,
+  isValidRouteParam,
+  isValidUuid,
+} from "@/utils/validate.js";
 
-// CHANGED: notifyByRole/notifyUser used to be defined here as a
-// near-duplicate of commentController.ts's notifyRoles/notifyUser, each
-// with its own inline `pool.query` against the users table. Both files
-// now share the single implementation in notificationService.ts.
-//
-// CHANGED: the Open Graph / social-crawler meta-tag logic (getPostOGMeta,
-// CRAWLER_UA_REGEX, escapeHtml, the inline HTML template) used to live in
-// this file too, even though it has nothing to do with post CRUD — a
-// crawler-detection tweak had no business reason to touch the same file
-// as publishExistingPost. It now lives in ogMetaController.ts.
+const POST_STATUSES = ["draft", "published", "scheduled"] as const;
+type PostStatus = (typeof POST_STATUSES)[number];
+
+const isPostStatus = (val: unknown): val is PostStatus =>
+  typeof val === "string" && (POST_STATUSES as readonly string[]).includes(val);
+
+const canModifyPost = (role: string, authorId: string | null, userId: string) =>
+  role === "admin" || role === "editor" || authorId === userId;
 
 // =============================================
 // Create a new post (draft, published, or scheduled)
@@ -40,20 +42,47 @@ export const createNewPost = async (req: Request, res: Response) => {
     status,
     scheduledDate,
   }: {
-    categoryId: string;
-    title: string;
-    slug: string;
-    content: string;
+    categoryId?: string | null;
+    title?: string;
+    slug?: string;
+    content?: string;
     excerpt?: string;
     featuredImage?: string;
-    status?: "draft" | "published" | "scheduled";
+    status?: PostStatus;
     scheduledDate?: string;
   } = req.body;
 
-  if (!title || !slug || !content) {
+  if (
+    typeof title !== "string" ||
+    typeof slug !== "string" ||
+    typeof content !== "string"
+  ) {
     return res.status(400).json({
       message: "Title, slug, and content are required",
     });
+  }
+
+  const cleanTitle = sanitize(title);
+  const cleanSlug = sanitize(slug).toLowerCase();
+  const cleanContent = sanitizeHtml(content);
+  const cleanExcerpt = typeof excerpt === "string" ? sanitize(excerpt) : "";
+
+  if (!cleanTitle || !cleanSlug || !cleanContent) {
+    return res.status(400).json({
+      message: "Title, slug, and content are required",
+    });
+  }
+
+  if (status !== undefined && !isPostStatus(status)) {
+    return res.status(400).json({ message: "Invalid post status" });
+  }
+
+  if (categoryId && !isValidUuid(categoryId)) {
+    return res.status(400).json({ message: "Invalid category ID" });
+  }
+
+  if (featuredImage && !isValidHttpUrl(featuredImage)) {
+    return res.status(400).json({ message: "Invalid featuredImage URL" });
   }
 
   let scheduleTime: Date | undefined;
@@ -76,12 +105,12 @@ export const createNewPost = async (req: Request, res: Response) => {
       authorId: req.user!.id,
       // categoryId is optional — a post can exist without a category
       categoryId: categoryId || null,
-      title,
-      slug,
-      content,
-      excerpt: excerpt || "",
-      featuredImage: featuredImage || "",
-      status: (status || "draft") as "draft" | "published" | "scheduled",
+      title: cleanTitle,
+      slug: cleanSlug,
+      content: cleanContent,
+      excerpt: cleanExcerpt,
+      featuredImage: featuredImage ? featuredImage.trim() : "",
+      status: status || "draft",
       ...(scheduleTime && { scheduledDate: scheduleTime }),
     });
 
@@ -96,20 +125,39 @@ export const createNewPost = async (req: Request, res: Response) => {
 };
 
 // =============================================
-// Fetch posts — supports status filter and pagination
+// Fetch posts — supports status filter, category filter, and pagination
+// Unauthenticated callers can only fetch published posts.
 // =============================================
-export const fetchPosts = async (req: PaginationRequest, res: Response) => {
+export const fetchPosts = async (req: Request, res: Response) => {
   try {
     const { limit, offset } = parsePagination(req, 10);
 
-    // When the frontend sends "all" (or omits status entirely) we pass null
-    // to getPosts so it runs without a WHERE status clause and returns everything.
-    // Any other value — "published", "draft", "scheduled" — is passed through
-    // directly as the status filter.
-    const rawStatus = req.query.status;
-    const status = !rawStatus || rawStatus === "all" ? null : String(rawStatus);
+    const rawStatus =
+      typeof req.query.status === "string" ? req.query.status : undefined;
 
-    const posts = await getPosts(status, limit, offset);
+    let status: string | null = "published";
+    if (req.user) {
+      if (!rawStatus || rawStatus === "all") {
+        status = null;
+      } else if (isPostStatus(rawStatus)) {
+        status = rawStatus;
+      } else {
+        return res.status(400).json({ message: "Invalid status filter" });
+      }
+    }
+
+    const rawCategory =
+      typeof req.query.categories === "string"
+        ? req.query.categories
+        : typeof req.query.category === "string"
+        ? req.query.category
+        : undefined;
+    const category =
+      rawCategory && rawCategory.trim() && rawCategory.toLowerCase() !== "all"
+        ? rawCategory.trim()
+        : null;
+
+    const posts = await getPosts(status, limit, offset, category);
 
     res.json({ posts, limit, offset, hasMore: hasMorePage(posts.length, limit) });
   } catch (err) {
@@ -119,9 +167,39 @@ export const fetchPosts = async (req: PaginationRequest, res: Response) => {
 };
 
 // =============================================
+// Fetch single post by ID (staff)
+// =============================================
+export const fetchPostById = async (req: Request, res: Response) => {
+  const { id } = req.params;
+
+  if (!isValidUuid(id)) {
+    return res.status(400).json({ message: "Invalid post ID" });
+  }
+
+  try {
+    const post = await getPostById(id);
+    if (!post) {
+      return res.status(404).json({ message: "Post not found" });
+    }
+
+    if (
+      post.status !== "published" &&
+      !canModifyPost(req.user!.role, post.author_id, req.user!.id)
+    ) {
+      return res.status(403).json({ message: "Not allowed" });
+    }
+
+    res.json(post);
+  } catch (error) {
+    console.error("fetchPostById error:", error);
+    res.status(500).json({ message: "Server error" });
+  }
+};
+
+// =============================================
 // Fetch aggregate post counts by status
 // =============================================
-export const fetchPostStats = async (req: Request, res: Response) => {
+export const fetchPostStats = async (_req: Request, res: Response) => {
   try {
     const stats = await getPostStats();
     res.json(stats);
@@ -139,7 +217,7 @@ export const updateExistingPost = async (req: Request, res: Response) => {
     req.body;
   const id = req.params.id;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid post ID" });
   }
 
@@ -157,9 +235,24 @@ export const updateExistingPost = async (req: Request, res: Response) => {
     return res.status(404).json({ message: "Post not found" });
   }
 
-  // Admins can edit any post; authors can only edit their own
-  if (req.user!.role !== "admin" && post.author_id !== req.user!.id) {
+  // Admins and editors can edit any post; authors can only edit their own
+  if (!canModifyPost(req.user!.role, post.author_id, req.user!.id)) {
     return res.status(403).json({ message: "Not allowed" });
+  }
+
+  if (categoryId !== undefined && categoryId !== null && categoryId !== "" && !isValidUuid(categoryId)) {
+    return res.status(400).json({ message: "Invalid category ID" });
+  }
+  if (status !== undefined && !isPostStatus(status)) {
+    return res.status(400).json({ message: "Invalid post status" });
+  }
+  if (
+    featuredImage !== undefined &&
+    featuredImage !== null &&
+    featuredImage !== "" &&
+    !isValidHttpUrl(featuredImage)
+  ) {
+    return res.status(400).json({ message: "Invalid featuredImage URL" });
   }
 
   const updates: {
@@ -172,12 +265,15 @@ export const updateExistingPost = async (req: Request, res: Response) => {
     status?: string;
   } = {};
 
-  if (categoryId !== undefined) updates.categoryId = categoryId;
-  if (title !== undefined) updates.title = title;
-  if (slug !== undefined) updates.slug = slug;
-  if (content !== undefined) updates.content = content;
-  if (excerpt !== undefined) updates.excerpt = excerpt;
-  if (featuredImage !== undefined) updates.featuredImage = featuredImage;
+  if (categoryId !== undefined) updates.categoryId = categoryId || null;
+  if (typeof title === "string") updates.title = sanitize(title);
+  if (typeof slug === "string") updates.slug = sanitize(slug).toLowerCase();
+  if (typeof content === "string") updates.content = sanitizeHtml(content);
+  if (typeof excerpt === "string") updates.excerpt = sanitize(excerpt);
+  if (featuredImage !== undefined) {
+    updates.featuredImage =
+      typeof featuredImage === "string" ? featuredImage.trim() : "";
+  }
   if (status !== undefined) updates.status = status;
 
   try {
@@ -201,7 +297,7 @@ export const updateExistingPost = async (req: Request, res: Response) => {
 export const publishExistingPost = async (req: Request, res: Response) => {
   const id = req.params.id;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid post ID" });
   }
 
@@ -219,6 +315,10 @@ export const publishExistingPost = async (req: Request, res: Response) => {
     return res.status(404).json({ message: "Post not found" });
   }
 
+  if (!canModifyPost(req.user!.role, post.author_id, req.user!.id)) {
+    return res.status(403).json({ message: "Not allowed" });
+  }
+
   if (post.status === "published") {
     return res.status(400).json({ message: "Already published" });
   }
@@ -226,8 +326,6 @@ export const publishExistingPost = async (req: Request, res: Response) => {
   try {
     const updated = await publishPost(id);
 
-    // Notify the post author if someone else published their post
-    // (they published it themselves → no need to notify them)
     if (post.author_id && post.author_id !== req.user!.id) {
       notifyUser({
         userId: post.author_id,
@@ -236,12 +334,11 @@ export const publishExistingPost = async (req: Request, res: Response) => {
       });
     }
 
-    // Notify editors that a new post is live (so they can review content)
     notifyRoles({
       roles: ["editor"],
       type: "post",
       message: `Post "${post.title}" has been published.`,
-      excludeUserId: req.user!.id, // don't notify the editor who published it
+      excludeUserId: req.user!.id,
     });
 
     res.json(updated);
@@ -257,7 +354,7 @@ export const publishExistingPost = async (req: Request, res: Response) => {
 export const removePost = async (req: Request, res: Response) => {
   const id = req.params.id;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid post ID" });
   }
 
@@ -275,7 +372,7 @@ export const removePost = async (req: Request, res: Response) => {
     return res.status(404).json({ message: "Post not found" });
   }
 
-  // Admins can delete any post; authors can only delete their own
+  // Admins can delete any post; authors/editors can only delete their own
   if (req.user!.role !== "admin" && post.author_id !== req.user!.id) {
     return res.status(403).json({ message: "Not allowed" });
   }
@@ -283,7 +380,6 @@ export const removePost = async (req: Request, res: Response) => {
   try {
     await deletePost(id);
 
-    // If an admin deleted someone else's post, notify the author
     if (post.author_id && post.author_id !== req.user!.id) {
       notifyUser({
         userId: post.author_id,
@@ -292,12 +388,11 @@ export const removePost = async (req: Request, res: Response) => {
       });
     }
 
-    // Always notify admins when any post is deleted (audit trail)
     notifyRoles({
       roles: ["admin"],
       type: "post",
       message: `Post "${post.title}" was deleted by ${req.user!.id}.`,
-      excludeUserId: req.user!.id, // don't notify the admin who deleted it
+      excludeUserId: req.user!.id,
     });
 
     res.json({ message: "Post deleted" });
@@ -314,7 +409,7 @@ export const scheduleExistingPost = async (req: Request, res: Response) => {
   const id = req.params.id;
   const { scheduledDate } = req.body;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid post ID" });
   }
 
@@ -343,7 +438,7 @@ export const scheduleExistingPost = async (req: Request, res: Response) => {
     return res.status(404).json({ message: "Post not found" });
   }
 
-  if (req.user!.role !== "admin" && post.author_id !== req.user!.id) {
+  if (!canModifyPost(req.user!.role, post.author_id, req.user!.id)) {
     return res.status(403).json({ message: "Not allowed" });
   }
 
@@ -364,8 +459,6 @@ export const scheduleExistingPost = async (req: Request, res: Response) => {
 
 // =============================================
 // Create a scheduled post directly
-// Kept for backwards compatibility with postRoutes.ts POST /posts/schedule
-// createNewPost with status:"scheduled" is the preferred path going forward
 // =============================================
 export const createScheduledPost = async (req: Request, res: Response) => {
   const {
@@ -378,10 +471,32 @@ export const createScheduledPost = async (req: Request, res: Response) => {
     scheduledDate,
   } = req.body;
 
-  if (!title || !slug || !content || !scheduledDate) {
+  if (
+    typeof title !== "string" ||
+    typeof slug !== "string" ||
+    typeof content !== "string" ||
+    !scheduledDate
+  ) {
     return res.status(400).json({
       message: "Title, slug, content, and scheduledDate are required",
     });
+  }
+
+  const cleanTitle = sanitize(title);
+  const cleanSlug = sanitize(slug).toLowerCase();
+  const cleanContent = sanitizeHtml(content);
+
+  if (!cleanTitle || !cleanSlug || !cleanContent) {
+    return res.status(400).json({
+      message: "Title, slug, content, and scheduledDate are required",
+    });
+  }
+
+  if (categoryId && !isValidUuid(categoryId)) {
+    return res.status(400).json({ message: "Invalid category ID" });
+  }
+  if (featuredImage && !isValidHttpUrl(featuredImage)) {
+    return res.status(400).json({ message: "Invalid featuredImage URL" });
   }
 
   const scheduleTime = new Date(scheduledDate);
@@ -395,11 +510,13 @@ export const createScheduledPost = async (req: Request, res: Response) => {
     const post = await createPost({
       authorId: req.user!.id,
       categoryId: categoryId || null,
-      title,
-      slug,
-      content,
-      excerpt,
-      featuredImage,
+      title: cleanTitle,
+      slug: cleanSlug,
+      content: cleanContent,
+      ...(typeof excerpt === "string" ? { excerpt: sanitize(excerpt) } : {}),
+      ...(typeof featuredImage === "string" && featuredImage.trim()
+        ? { featuredImage: featuredImage.trim() }
+        : {}),
       status: "scheduled",
       scheduledDate: scheduleTime,
     });
@@ -417,17 +534,6 @@ export const createScheduledPost = async (req: Request, res: Response) => {
 // =============================================
 // GET /posts/slug/:slug
 // Public endpoint — no auth required.
-// Returns the raw post JSON for a given slug.
-//
-// Why this exists:
-// getPostOGMeta (now in ogMetaController.ts) serves crawlers a static
-// HTML shell, then redirects real users to builders-digest-post.html?slug=xxx.
-// But blog-post.js only ever reads localStorage.selectedPost — it never
-// fetches by slug. So anyone opening a shared link fresh (no prior
-// localStorage, different device, incognito, etc.) landed on "Article
-// not found" even though the post exists. This endpoint lets
-// blog-post.js fall back to fetching the post directly when
-// localStorage is empty or doesn't match the slug in the URL.
 // =============================================
 export const fetchPostBySlug = async (req: Request, res: Response) => {
   const { slug } = req.params;

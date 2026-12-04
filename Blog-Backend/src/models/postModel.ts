@@ -64,70 +64,63 @@ export const createPost = async ({
 export const getPosts = async (
   status: string | null,
   limit: number,
-  offset: number
+  offset: number,
+  category?: string | null
 ) => {
-  // When status is null we return all posts regardless of status
-  const result =
-    status === null
-      ? await pool.query(
-          `
-          SELECT
-            posts.id,
-            posts.title,
-            posts.slug,
-            posts.content,
-            posts.excerpt,
-            posts.featured_image,
-            posts.author_id,
-            posts.created_at,
-            posts.updated_at,
-            posts.published_at,
-            posts.status,
-            posts.scheduled_date,
-            posts.view_count,
-            posts.unique_view_count,
-            categories.id   AS category_id,
-            categories.name AS category,
-            users.first_name AS author_first_name,
-            users.last_name  AS author_last_name
-          FROM posts
-          LEFT JOIN categories ON posts.category_id = categories.id
-          LEFT JOIN users ON posts.author_id = users.id
-          ORDER BY posts.created_at DESC
-          LIMIT $1 OFFSET $2
-          `,
-          [limit, offset]
-        )
-      : await pool.query(
-          `
-          SELECT
-            posts.id,
-            posts.title,
-            posts.slug,
-            posts.content,
-            posts.excerpt,
-            posts.featured_image,
-            posts.author_id,
-            posts.created_at,
-            posts.updated_at,
-            posts.published_at,
-            posts.status,
-            posts.scheduled_date,
-            posts.view_count,
-            posts.unique_view_count,
-            categories.id   AS category_id,
-            categories.name AS category,
-            users.first_name AS author_first_name,
-            users.last_name  AS author_last_name
-          FROM posts
-          LEFT JOIN categories ON posts.category_id = categories.id
-          LEFT JOIN users ON posts.author_id = users.id
-          WHERE posts.status = $1
-          ORDER BY posts.created_at DESC
-          LIMIT $2 OFFSET $3
-          `,
-          [status, limit, offset]
-        );
+  const conditions: string[] = [];
+  const values: unknown[] = [];
+  let index = 1;
+
+  if (status !== null) {
+    conditions.push(`posts.status = $${index++}`);
+    values.push(status);
+  }
+
+  if (category) {
+    conditions.push(
+      `(LOWER(categories.name) = LOWER($${index}) OR LOWER(categories.slug) = LOWER($${index}))`
+    );
+    values.push(category);
+    index++;
+  }
+
+  const whereClause =
+    conditions.length > 0 ? `WHERE ${conditions.join(" AND ")}` : "";
+
+  values.push(limit, offset);
+  const limitIdx = index++;
+  const offsetIdx = index;
+
+  const result = await pool.query(
+    `
+    SELECT
+      posts.id,
+      posts.title,
+      posts.slug,
+      posts.content,
+      posts.excerpt,
+      posts.featured_image,
+      posts.author_id,
+      posts.created_at,
+      posts.updated_at,
+      posts.published_at,
+      posts.status,
+      posts.scheduled_date,
+      posts.view_count,
+      posts.unique_view_count,
+      categories.id   AS category_id,
+      categories.name AS category,
+      users.first_name AS author_first_name,
+      users.last_name  AS author_last_name
+    FROM posts
+    LEFT JOIN categories ON posts.category_id = categories.id
+    LEFT JOIN users ON posts.author_id = users.id
+    ${whereClause}
+    ORDER BY posts.created_at DESC
+    LIMIT $${limitIdx} OFFSET $${offsetIdx}
+    `,
+    values
+  );
 
   return result.rows;
 };

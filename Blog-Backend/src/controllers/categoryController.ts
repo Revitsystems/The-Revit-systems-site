@@ -12,7 +12,7 @@ import {
   CreateCategoryInput,
   UpdateCategoryInput,
 } from "@/types/category.types.js";
-import { isValidRouteParam } from "@/utils/validate.js";
+import { isValidRouteParam, isValidUuid } from "@/utils/validate.js";
 import { sanitize } from "@/utils/sanitize.js";
 
 // ============================================
@@ -37,7 +37,7 @@ export const fetchAllCategories = async (req: Request, res: Response) => {
 export const fetchCategoryById = async (req: Request, res: Response) => {
   const { id } = req.params;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid category ID" });
   }
 
@@ -85,7 +85,7 @@ export const fetchCategoryBySlug = async (req: Request, res: Response) => {
 export const fetchChildCategories = async (req: Request, res: Response) => {
   const { id } = req.params;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid category ID" });
   }
 
@@ -121,6 +121,9 @@ export const addCategory = async (req: Request, res: Response) => {
     input.description = sanitize(description.trim());
   }
   if (typeof parentId === "string" && parentId.trim().length > 0) {
+    if (!isValidUuid(parentId)) {
+      return res.status(400).json({ message: "Invalid parent category ID" });
+    }
     input.parentId = parentId.trim();
   }
 
@@ -144,7 +147,7 @@ export const addCategory = async (req: Request, res: Response) => {
 export const editCategory = async (req: Request, res: Response) => {
   const { id } = req.params;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid category ID" });
   }
   const updates: UpdateCategoryInput = req.body;
@@ -191,7 +194,7 @@ export const editCategory = async (req: Request, res: Response) => {
 export const removeCategory = async (req: Request, res: Response) => {
   const { id } = req.params;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid category ID" });
   }
 

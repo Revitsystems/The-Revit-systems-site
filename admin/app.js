@@ -247,8 +247,26 @@ function initializeEventListeners() {
     document.getElementById("notification-dropdown").classList.toggle("hidden");
     document.getElementById("user-dropdown").classList.add("hidden");
     // Mark all as read when dropdown is opened
-    API.markAllNotificationsRead().catch(() => {});
+    API.markAllNotificationsRead()
+      .then(() => {
+        const badge = document.getElementById("notification-badge");
+        if (badge) badge.textContent = "0";
+      })
+      .catch(() => {});
   });
+
+  document
+    .getElementById("mark-all-read-btn")
+    ?.addEventListener("click", async (e) => {
+      e.stopPropagation();
+      try {
+        await API.markAllNotificationsRead();
+        await Renderers.renderNotifications(true);
+        Utils.showToast("All notifications marked as read", "success");
+      } catch {
+        Utils.showToast("Failed to mark notifications as read", "error");
+      }
+    });
 
   document.addEventListener("click", () => {
     document.getElementById("user-dropdown").classList.add("hidden");
@@ -479,11 +497,31 @@ function initializeEventListeners() {
     ?.addEventListener("change", Renderers.renderAnalytics);
 
   // --- Debounced search ---
+  const filterDomList = (selector, query) => {
+    const q = query.trim().toLowerCase();
+    document.querySelectorAll(selector).forEach((el) => {
+      const text = (el.textContent || "").toLowerCase();
+      el.style.display = !q || text.includes(q) ? "" : "none";
+    });
+  };
+
   const debouncedSearch = Utils.debounce((type, value) => {
-    // Add search logic per section when implemented
-  }, 300);
+    if (type === "comments") {
+      filterDomList("#comments-list .comment-item", value);
+    } else if (type === "users") {
+      filterDomList("#users-table-body tr", value);
+    } else if (type === "media") {
+      filterDomList("#media-grid .media-item", value);
+    }
+  }, 250);
   document.getElementById("media-search")?.addEventListener("input", (e) => {
     debouncedSearch("media", e.target.value);
+  });
+  document.getElementById("comments-search")?.addEventListener("input", (e) => {
+    debouncedSearch("comments", e.target.value);
+  });
+  document.getElementById("users-search")?.addEventListener("input", (e) => {
+    debouncedSearch("users", e.target.value);
   });
 
   // --- Chart editor ---
@@ -522,19 +560,43 @@ function initializeEventListeners() {
   // --- Bulk comment actions ---
   document
     .getElementById("apply-bulk-action")
-    ?.addEventListener("click", () => {
+    ?.addEventListener("click", async () => {
       const action = document.getElementById("bulk-action-select").value;
       if (!action) return;
 
-      const checked = document.querySelectorAll(".comment-checkbox:checked");
+      const checked = Array.from(
+        document.querySelectorAll(".comment-checkbox:checked")
+      );
       if (checked.length === 0) {
         Utils.showToast("Please select comments first", "warning");
         return;
       }
-      Utils.showToast(
-        `${action} applied to ${checked.length} comments`,
-        "success"
-      );
+
+      const ids = checked.map((cb) => cb.dataset.id).filter(Boolean);
+      Utils.showLoader();
+      try {
+        if (action === "delete") {
+          await Promise.all(ids.map((id) => API.deleteComment(id)));
+        } else {
+          const status =
+            action === "approve"
+              ? "approved"
+              : action === "spam" || action === "reject"
+              ? "rejected"
+              : null;
+          if (!status) return;
+          await Promise.all(ids.map((id) => API.updateComment(id, status)));
+        }
+        Utils.showToast(
+          `Bulk action "${action}" applied to ${ids.length} comment(s)`,
+          "success"
+        );
+        await Renderers.renderComments(true);
+      } catch (err) {
+        Utils.showToast(err.message || "Bulk action failed", "error");
+      } finally {
+        Utils.hideLoader();
+      }
     });
 
   // --- Pagination global handler ---
@@ -629,9 +691,6 @@ async function init() {
   // 2. Auth confirmed — now show the app
   document.getElementById("dashboard-app").style.display = "block";
   document.getElementById("skeleton-body").style.display = "none";
-
-  // Seed mock data for media (no backend endpoint yet)
-  generateMockData();
 
   // 3. Apply role-based UI restrictions before anything renders
   const role = AppState.currentUser.role;

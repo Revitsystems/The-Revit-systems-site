@@ -497,7 +497,7 @@
             <div class="content-card">
               <div class="card-header">
                 <h2>Recent Posts</h2>
-                <button class="btn-primary" onclick="showSection('write')">
+                <button class="btn-primary" onclick="Actions.showSection('write')">
                   <i class="fas fa-plus"></i> New Post
                 </button>
               </div>
@@ -510,6 +510,7 @@
                       <th>Status</th>
                       <th>Date</th>
                       <th>Views</th>
+                      <th>Unique Views</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
@@ -674,7 +675,7 @@
                     </div>
                     <div id="editor"></div>
                   </div>
-                  <input type="hidden" id="bloxg-content" />
+                  <input type="hidden" id="blog-content" />
                 </div>
 
                 <div class="form-grid">
@@ -688,7 +689,7 @@
 
                 <div class="form-group">
                   <label for="blog-image">Featured Image</label>
-                  <div class="imae-upload">
+                  <div class="image-upload">
                     <input
                       type="file"
                       id="blog-image"
@@ -709,7 +710,7 @@
                     <button
                       type="button"
                       class="btn-secondary"
-                      onclick="openMediaLibrary('featured')"
+                      onclick="Actions.openMediaLibrary('featured')"
                     >
                       <i class="fas fa-folder-open"></i> Choose from Library
                     </button>
@@ -766,6 +767,7 @@
                       <th>Status</th>
                       <th>Date</th>
                       <th>Views</th>
+                      <th>Unique Views</th>
                       <th>Actions</th>
                     </tr>
                   </thead>
@@ -1770,6 +1772,7 @@ Blog administrator and content creator.</textarea
           <button
             class="close-btn"
             id="cancel-edit-user-btn"
+            data-modal="edit-user-modal"
             aria-label="Close"
           >
             <i class="fas fa-times"></i>
@@ -1847,6 +1850,7 @@ Blog administrator and content creator.</textarea
           <button
             class="close-btn"
             id="cancel-delete-user-btn"
+            data-modal="delete-user-modal"
             aria-label="Close"
           >
             <i class="fas fa-times"></i>

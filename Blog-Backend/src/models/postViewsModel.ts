@@ -146,6 +146,95 @@ export const getReferrerStatsByPostId = async (
 };
 
 /**
+ * Aggregated site-wide analytics overview for the admin dashboard.
+ * Replaces the 50+ per-post requests the dashboard previously fired on load.
+ */
+export const getAnalyticsOverview = async (days: number) => {
+  const [summaryRes, timelineRes, topPostsRes, referrersRes] = await Promise.all([
+    pool.query(
+      `SELECT
+         COUNT(*)::int AS total_views,
+         COUNT(DISTINCT visitor_id) FILTER (WHERE visitor_id IS NOT NULL)::int AS unique_views,
+         ROUND(AVG(session_duration) FILTER (WHERE session_duration IS NOT NULL AND session_duration > 0))::int AS avg_session_duration,
+         CASE
+           WHEN COUNT(*) = 0 THEN NULL
+           ELSE ROUND(100.0 * COUNT(*) FILTER (WHERE COALESCE(session_duration, 0) <= 10) / COUNT(*))::int
+         END AS bounce_rate,
+         COUNT(*) FILTER (WHERE device_type = 'desktop')::int AS desktop,
+         COUNT(*) FILTER (WHERE device_type = 'mobile')::int  AS mobile,
+         COUNT(*) FILTER (WHERE device_type = 'tablet')::int  AS tablet,
+         COUNT(*) FILTER (WHERE device_type IS NULL)::int     AS unknown
+       FROM post_views
+       WHERE viewed_at >= NOW() - ($1::int * INTERVAL '1 day')`,
+      [days]
+    ),
+    pool.query(
+      `WITH dates AS (
+         SELECT generate_series(
+           CURRENT_DATE - ($1::int - 1),
+           CURRENT_DATE,
+           INTERVAL '1 day'
+         )::date AS day
+       )
+       SELECT
+         dates.day,
+         COUNT(pv.id)::int AS views
+       FROM dates
+       LEFT JOIN post_views pv
+         ON pv.viewed_at::date = dates.day
+       GROUP BY dates.day
+       ORDER BY dates.day ASC`,
+      [days]
+    ),
+    pool.query(
+      `SELECT
+         posts.id,
+         posts.title,
+         posts.slug,
+         posts.status,
+         categories.name AS category,
+         COALESCE(posts.view_count, 0)::int AS view_count,
+         COALESCE(posts.unique_view_count, 0)::int AS unique_view_count,
+         COUNT(pv.id)::int AS period_views,
+         COUNT(DISTINCT pv.visitor_id) FILTER (WHERE pv.visitor_id IS NOT NULL)::int AS period_unique_views,
+         ROUND(AVG(pv.session_duration) FILTER (WHERE pv.session_duration IS NOT NULL AND pv.session_duration > 0))::int AS avg_time,
+         CASE
+           WHEN COUNT(pv.id) = 0 THEN NULL
+           ELSE ROUND(100.0 * COUNT(*) FILTER (WHERE COALESCE(pv.session_duration, 0) <= 10) / COUNT(pv.id))::int
+         END AS bounce_rate
+       FROM posts
+       LEFT JOIN categories ON posts.category_id = categories.id
+       LEFT JOIN post_views pv
+         ON pv.post_id = posts.id
+         AND pv.viewed_at >= NOW() - ($1::int * INTERVAL '1 day')
+       GROUP BY posts.id, categories.name
+       ORDER BY COALESCE(posts.view_count, 0) DESC, posts.created_at DESC
+       LIMIT 10`,
+      [days]
+    ),
+    pool.query(
+      `SELECT
+         COALESCE(referrer_name, referrer_url, 'Direct') AS referrer_name,
+         MAX(referrer_url) AS referrer_url,
+         SUM(visit_count)::int AS visit_count
+       FROM referrer_stats
+       WHERE recorded_date >= CURRENT_DATE - ($1::int * INTERVAL '1 day')
+       GROUP BY COALESCE(referrer_name, referrer_url, 'Direct')
+       ORDER BY visit_count DESC
+       LIMIT 8`,
+      [days]
+    ),
+  ]);
+
+  return {
+    summary: summaryRes.rows[0],
+    timeline: timelineRes.rows,
+    topPosts: topPostsRes.rows,
+    referrers: referrersRes.rows,
+  };
+};
+
+/**
  * Upsert a referrer stat row for today.
  * If a row already exists for (post_id, referrer_url, recorded_date) it increments the count.
  * This is called internally by recordPostView — not exposed as a model export.

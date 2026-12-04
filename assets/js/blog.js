@@ -76,41 +76,62 @@ const formatPostDate = (dateString) => {
   });
 };
 
+const escapeHtml = (value) =>
+  String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;")
+    .replace(/'/g, "&#39;");
+
+const safeImageUrl = (url) => {
+  if (typeof url !== "string" || !url.trim()) return imgFallback;
+  try {
+    const parsed = new URL(url, window.location.origin);
+    return parsed.protocol === "http:" || parsed.protocol === "https:"
+      ? parsed.href
+      : imgFallback;
+  } catch {
+    return imgFallback;
+  }
+};
+
 /* ---- Render the featured hero card (first post) ---- */
 const renderFeatured = (post) => {
   if (!post) {
     featuredSlot.innerHTML = "";
     return;
   }
-  const img = post.cover_image_url || imgFallback;
-  const cat = post.category || "Featured";
-  const safe = JSON.stringify(post).replace(/"/g, "&quot;");
+  const img = safeImageUrl(post.cover_image_url);
+  const cat = escapeHtml(post.category || "Featured");
+  const title = escapeHtml(post.title);
+  const excerpt = escapeHtml(post.excerpt || "");
+  const author = escapeHtml(post.author_name);
+  const authorInitials = escapeHtml(initials(post.author_name));
+  const dateStr = formatPostDate(post.created_at || post.published_at);
+
   featuredSlot.innerHTML = `
-      <div class="blog-featured-card" onclick="openPost(${safe})">
+      <div class="blog-featured-card">
         <img
           class="blog-featured-img"
-          src="${img}"
-          alt="${post.title}"
+          src="${escapeHtml(img)}"
+          alt="${title}"
           onerror="this.src='${imgFallback}'"
         />
         <div class="blog-featured-body">
           <span class="blog-featured-tag">
             <i class="fas fa-bookmark"></i> ${cat}
           </span>
-          <h2 class="blog-featured-title">${post.title}</h2>
-          <p class="blog-featured-excerpt">${post.excerpt || ""}</p>
+          <h2 class="blog-featured-title">${title}</h2>
+          <p class="blog-featured-excerpt">${excerpt}</p>
           <div class="blog-featured-meta">
             <div class="blog-featured-author">
-              <div class="blog-featured-author-dot">${initials(
-                post.author_name
-              )}</div>
-              ${post.author_name}
+              <div class="blog-featured-author-dot">${authorInitials}</div>
+              ${author}
             </div>
             ${
-              formatPostDate(post.created_at || post.published_at)
-                ? `<span class="blog-featured-date"><i class="far fa-calendar"></i> ${formatPostDate(
-                    post.created_at || post.published_at
-                  )}</span>`
+              dateStr
+                ? `<span class="blog-featured-date"><i class="far fa-calendar"></i> ${escapeHtml(dateStr)}</span>`
                 : ""
             }
           </div>
@@ -119,37 +140,46 @@ const renderFeatured = (post) => {
           </span>
         </div>
       </div>`;
+
+  featuredSlot
+    .querySelector(".blog-featured-card")
+    ?.addEventListener("click", () => openPost(post));
 };
 
 /* ---- Render a single grid card ---- */
 const renderCard = (post) => {
   const div = document.createElement("div");
   div.className = "rv-post-card";
-  div.onclick = () => openPost(post);
-  const img = post.cover_image_url || imgFallback;
+  div.addEventListener("click", () => openPost(post));
+  const img = safeImageUrl(post.cover_image_url);
+  const title = escapeHtml(post.title);
+  const excerpt = escapeHtml(post.excerpt || "");
+  const cat = escapeHtml(post.category || "Article");
+  const author = escapeHtml(post.author_name);
+  const authorInitials = escapeHtml(initials(post.author_name));
+  const dateStr = formatPostDate(post.created_at || post.published_at);
+
   div.innerHTML = `
       <div class="rv-post-card-img-wrap">
         <img
-          src="${img}"
-          alt="${post.title}"
+          src="${escapeHtml(img)}"
+          alt="${title}"
           onerror="this.src='${imgFallback}'"
           loading="lazy"
         />
-        <span class="rv-post-card-tag">${post.category || "Article"}</span>
+        <span class="rv-post-card-tag">${cat}</span>
       </div>
       <div class="rv-post-card-body">
-        <h3 class="rv-post-card-title">${post.title}</h3>
-        <p class="rv-post-card-excerpt">${post.excerpt || ""}</p>
+        <h3 class="rv-post-card-title">${title}</h3>
+        <p class="rv-post-card-excerpt">${excerpt}</p>
         <div class="rv-post-card-footer">
           <div class="rv-post-card-author">
-            <div class="rv-post-author-dot">${initials(post.author_name)}</div>
-            ${post.author_name}
+            <div class="rv-post-author-dot">${authorInitials}</div>
+            ${author}
           </div>
           ${
-            formatPostDate(post.created_at || post.published_at)
-              ? `<span class="rv-post-card-date"><i class="far fa-calendar"></i> ${formatPostDate(
-                  post.created_at || post.published_at
-                )}</span>`
+            dateStr
+              ? `<span class="rv-post-card-date"><i class="far fa-calendar"></i> ${escapeHtml(dateStr)}</span>`
               : ""
           }
           <div class="rv-post-card-arrow">
@@ -210,7 +240,7 @@ const renderFromCache = () => {
         </div>`;
     gridLabel.textContent = "0 results";
     searchLabel.innerHTML = currentSearch
-      ? `No results for <strong>"${currentSearch}"</strong>`
+      ? `No results for <strong>"${escapeHtml(currentSearch)}"</strong>`
       : "";
     searchLabel.classList.toggle("visible", !!currentSearch);
     return;
@@ -224,7 +254,7 @@ const renderFromCache = () => {
   if (currentSearch) {
     searchLabel.innerHTML = `<strong>${results.length}</strong> result${
       results.length !== 1 ? "s" : ""
-    } for <strong>"${currentSearch}"</strong>`;
+    } for <strong>"${escapeHtml(currentSearch)}"</strong>`;
     searchLabel.classList.add("visible");
     gridLabel.textContent = "Search results";
     // Hide load-more when searching (all data already in memory)
@@ -354,4 +384,19 @@ loadMoreBtn.addEventListener("click", async () => {
 });
 
 /* ---- Boot ---- */
+const initialCategory = new URLSearchParams(window.location.search).get(
+  "category"
+);
+if (initialCategory) {
+  const matchedBtn = Array.from(filterBtns).find(
+    (b) =>
+      (b.dataset.category || "").toLowerCase() ===
+      initialCategory.trim().toLowerCase()
+  );
+  if (matchedBtn) {
+    filterBtns.forEach((b) => b.classList.remove("active"));
+    matchedBtn.classList.add("active");
+    currentCategory = matchedBtn.dataset.category;
+  }
+}
 fetchPosts();

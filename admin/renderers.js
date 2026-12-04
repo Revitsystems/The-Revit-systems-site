@@ -123,22 +123,22 @@ const Renderers = {
         .map(
           (post) => `
       <tr>
-        <td>${post.title}</td>
-        <td>${post.category || post.category_id || "—"}</td>
-        <td><span class="status-badge ${post.status}">${post.status}</span></td>
+        <td>${Utils.escapeHtml(post.title)}</td>
+        <td>${Utils.escapeHtml(post.category || post.category_id || "—")}</td>
+        <td><span class="status-badge ${Utils.escapeHtml(post.status)}">${Utils.escapeHtml(post.status)}</span></td>
         <td>${Utils.formatDate(post.created_at || post.createdAt)}</td>
         <td>${Utils.formatNumber(post.view_count || 0)}</td>
         <td>${Utils.formatNumber(post.unique_view_count || 0)}</td>
         <td>
           <div class="action-btns">
-            <button class="action-btn edit" onclick="Actions.editPost('${
+            <button class="action-btn edit" onclick="Actions.editPost('${Utils.escapeHtml(
               post.id
-            }')">
+            )}')">
               <i class="fas fa-edit"></i>
             </button>
-            <button class="action-btn delete" onclick="Actions.deletePost('${
+            <button class="action-btn delete" onclick="Actions.deletePost('${Utils.escapeHtml(
               post.id
-            }')">
+            )}')">
               <i class="fas fa-trash"></i>
             </button>
           </div>
@@ -195,10 +195,10 @@ const Renderers = {
             index + 1
           }</div>
         <div class="top-post-info">
-          <div class="top-post-title">${post.title}</div>
-          <div class="top-post-meta">${
+          <div class="top-post-title">${Utils.escapeHtml(post.title)}</div>
+          <div class="top-post-meta">${Utils.escapeHtml(
             post.category || "—"
-          } • ${Utils.formatDate(post.created_at || post.createdAt)}</div>
+          )} • ${Utils.formatDate(post.created_at || post.createdAt)}</div>
         </div>
         <div class="top-post-views">
           <div class="top-post-views-count">${Utils.formatNumber(
@@ -272,15 +272,15 @@ const Renderers = {
 
           return `
         <tr style="${rowStyle}">
-          <td>${post.title}${
+          <td>${Utils.escapeHtml(post.title)}${
             role === "author" && !isOwn
               ? ' <span style="font-size:0.72rem;color:#aaa;">(not yours)</span>'
               : ""
           }</td>
-          <td>${post.category || post.category_id || "—"}</td>
-          <td><span class="status-badge ${post.status}">${
+          <td>${Utils.escapeHtml(post.category || post.category_id || "—")}</td>
+          <td><span class="status-badge ${Utils.escapeHtml(post.status)}">${Utils.escapeHtml(
             post.status
-          }</span></td>
+          )}</span></td>
           <td>${
             post.status === "scheduled"
               ? Utils.formatDateTime(post.scheduled_date || post.scheduledAt)
@@ -439,19 +439,19 @@ const Renderers = {
           <div class="comment-content">
             <div class="comment-header">
               <div>
-                <span class="comment-author">${comment.author}</span>
-                <span class="comment-meta">${
+                <span class="comment-author">${Utils.escapeHtml(comment.author)}</span>
+                <span class="comment-meta">${Utils.escapeHtml(
                   comment.email || "Staff"
-                } • ${Utils.formatDateTime(comment.createdAt)}</span>
+                )} • ${Utils.formatDateTime(comment.createdAt)}</span>
               </div>
-              <span class="status-badge ${comment.status}">${
+              <span class="status-badge ${Utils.escapeHtml(comment.status)}">${Utils.escapeHtml(
             comment.status
-          }</span>
+          )}</span>
             </div>
-            <div class="comment-text">${comment.text}</div>
-            <div class="comment-post">on <strong>${
+            <div class="comment-text">${Utils.escapeHtml(comment.text)}</div>
+            <div class="comment-post">on <strong>${Utils.escapeHtml(
               comment.postTitle
-            }</strong></div>
+            )}</strong></div>
             <div class="comment-actions">
               ${
                 comment.status !== "approved"
@@ -494,7 +494,7 @@ const Renderers = {
       console.error("renderComments error:", error);
       container.innerHTML = `
         <div class="comment-item" style="justify-content:center;padding:2rem;color:var(--gray-500);">
-          Failed to load comments: ${error.message}
+          Failed to load comments: ${Utils.escapeHtml(error.message)}
         </div>`;
       Utils.showToast(`Failed to load comments: ${error.message}`, "error");
     } finally {
@@ -551,15 +551,15 @@ const Renderers = {
                   <i class="fas fa-user"></i>
                 </div>
                 <div class="user-cell-info">
-                  <span class="user-cell-name">${fullName}</span>
-                  <span class="user-cell-email">${user.email}</span>
+                  <span class="user-cell-name">${Utils.escapeHtml(fullName)}</span>
+                  <span class="user-cell-email">${Utils.escapeHtml(user.email)}</span>
                 </div>
               </div>
             </td>
-            <td><span class="role-badge ${user.role}">${user.role}</span></td>
-            <td><span class="status-badge ${statusColor}">${
+            <td><span class="role-badge ${Utils.escapeHtml(user.role)}">${Utils.escapeHtml(user.role)}</span></td>
+            <td><span class="status-badge ${statusColor}">${Utils.escapeHtml(
             user.status
-          }</span></td>
+          )}</span></td>
             <td>—</td>
             <td>${Utils.formatDate(user.created_at)}</td>
             <td>${
@@ -657,20 +657,20 @@ const Renderers = {
                   ? '<i class="fas fa-level-up-alt fa-rotate-90" style="font-size:0.75rem;color:var(--gray-400);margin-right:6px;"></i>'
                   : ""
               }
-              ${cat.name}
+              ${Utils.escapeHtml(cat.name)}
               ${
                 cat.slug
-                  ? `<span style="font-size:0.75rem;color:var(--gray-500);font-weight:400;margin-left:6px;">/${cat.slug}</span>`
+                  ? `<span style="font-size:0.75rem;color:var(--gray-500);font-weight:400;margin-left:6px;">/${Utils.escapeHtml(cat.slug)}</span>`
                   : ""
               }
             </span>
             <span class="taxonomy-count">
               ${
                 cat.parent_id && parentMap[cat.parent_id]
-                  ? `Parent: ${parentMap[cat.parent_id]}`
+                  ? `Parent: ${Utils.escapeHtml(parentMap[cat.parent_id])}`
                   : "Top level"
               }
-              ${cat.description ? ` • ${cat.description}` : ""}
+              ${cat.description ? ` • ${Utils.escapeHtml(cat.description)}` : ""}
             </span>
           </div>
           <div class="taxonomy-actions">
@@ -746,7 +746,7 @@ const Renderers = {
         select.innerHTML =
           placeholder +
           categories
-            .map((cat) => `<option value="${cat.id}">${cat.name}</option>`)
+            .map((cat) => `<option value="${Utils.escapeHtml(cat.id)}">${Utils.escapeHtml(cat.name)}</option>`)
             .join("");
 
         if (currentValue) select.value = currentValue;
@@ -781,7 +781,7 @@ const Renderers = {
             }" onclick="API.markNotificationRead('${n.id}')">
               <i class="fas fa-bell"></i>
               <div class="notification-content">
-                <p>${n.message}</p>
+                <p>${Utils.escapeHtml(n.message)}</p>
                 <span class="time">${Utils.formatDateTime(n.created_at)}</span>
               </div>
             </div>
@@ -798,7 +798,7 @@ const Renderers = {
           <i class="fas fa-exclamation-circle" style="color:var(--danger)"></i>
           <div class="notification-content">
             <p>Could not load notifications</p>
-            <span class="time">${error.message}</span>
+            <span class="time">${Utils.escapeHtml(error.message)}</span>
           </div>
         </div>`;
       badge.textContent = 0;
@@ -876,13 +876,26 @@ const Renderers = {
         document.getElementById("main-analytics-period")?.value || 30;
       const data = await API.getAnalytics(period, force);
 
-      const totalViews = data.trafficData.data.reduce((a, b) => a + b, 0);
+      const formatDuration = (secs) => {
+        if (secs === null || secs === undefined || Number.isNaN(Number(secs))) {
+          return "—";
+        }
+        const s = Math.max(0, Math.round(Number(secs)));
+        return `${Math.floor(s / 60)}:${(s % 60).toString().padStart(2, "0")}`;
+      };
+
+      const totalViews = data.summary?.totalViews ?? data.trafficData.data.reduce((a, b) => a + b, 0);
+      const uniqueViews = data.summary?.uniqueViews ?? 0;
       document.getElementById("analytics-total-views").textContent =
         Utils.formatNumber(totalViews);
       document.getElementById("analytics-unique-visitors").textContent =
-        Utils.formatNumber(Math.floor(totalViews * 0.7));
-      document.getElementById("analytics-avg-time").textContent = "3:45";
-      document.getElementById("analytics-bounce-rate").textContent = "42%";
+        Utils.formatNumber(uniqueViews);
+      document.getElementById("analytics-avg-time").textContent =
+        formatDuration(data.summary?.avgTime);
+      document.getElementById("analytics-bounce-rate").textContent =
+        data.summary?.bounceRate !== null && data.summary?.bounceRate !== undefined
+          ? `${data.summary.bounceRate}%`
+          : "—";
 
       // Main traffic chart
       const trafficCtx = document.getElementById("main-traffic-chart");
@@ -923,7 +936,7 @@ const Renderers = {
             datasets: [
               {
                 data: data.deviceData.data,
-                backgroundColor: ["#d17609", "#2196f3", "#4caf50"],
+                backgroundColor: ["#d17609", "#2196f3", "#4caf50", "#9e9e9e"],
               },
             ],
           },
@@ -939,13 +952,11 @@ const Renderers = {
             (post, index) => `
           <tr>
             <td>#${index + 1}</td>
-            <td>${post.title}</td>
+            <td>${Utils.escapeHtml(post.title)}</td>
             <td>${Utils.formatNumber(post.views)}</td>
             <td>${Utils.formatNumber(post.uniqueViews)}</td>
-            <td>${Math.floor(post.avgTime / 60)}:${(post.avgTime % 60)
-              .toString()
-              .padStart(2, "0")}</td>
-            <td>${post.bounceRate}%</td>
+            <td>${formatDuration(post.avgTime)}</td>
+            <td>${post.bounceRate !== null && post.bounceRate !== undefined ? `${post.bounceRate}%` : "—"}</td>
           </tr>
         `
           )
@@ -961,10 +972,10 @@ const Renderers = {
             (ref) => `
           <div class="referrer-item">
             <div class="referrer-info">
-              <div class="referrer-icon"><i class="fab fa-${
+              <div class="referrer-icon"><i class="fab fa-${Utils.escapeHtml(
                 ref.icon
-              }"></i></div>
-              <span class="referrer-name">${ref.name}</span>
+              )}"></i></div>
+              <span class="referrer-name">${Utils.escapeHtml(ref.name)}</span>
             </div>
             <div style="display:flex;align-items:center;gap:1rem;">
               <div class="referrer-bar">
@@ -1015,7 +1026,11 @@ const Renderers = {
         document.getElementById("total-views").textContent =
           Utils.formatNumber(weekViews);
         document.getElementById("unique-visitors").textContent =
-          Utils.formatNumber(Math.floor(weekViews * 0.7));
+          Utils.formatNumber(uniqueViews);
+        const avgTimeEl = document.getElementById("avg-time");
+        if (avgTimeEl) {
+          avgTimeEl.textContent = formatDuration(data.summary?.avgTime);
+        }
       }
     } catch (error) {
       Utils.showToast("Failed to load analytics", "error");

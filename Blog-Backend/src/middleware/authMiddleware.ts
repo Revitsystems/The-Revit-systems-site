@@ -64,7 +64,13 @@ export const authenticate = async (
       return res.status(403).json({ message: "Account pending approval" });
     }
 
-    req.user = decoded;
+    // Always attach the live role from the DB so demotions/promotions take
+    // effect immediately instead of waiting up to 15 minutes for JWT expiry.
+    req.user = {
+      id: decoded.id,
+      role: user.role,
+      sid: decoded.sid,
+    };
     next();
   } catch (error) {
     console.error("authenticate DB error:", error);
@@ -72,4 +78,53 @@ export const authenticate = async (
       .status(503)
       .json({ message: "Service temporarily unavailable. Please try again." });
   }
+};
+
+/**
+ * Attaches req.user when a valid active Bearer token is supplied, and leaves
+ * req.user undefined for anonymous or invalid/expired tokens without blocking
+ * public reads.
+ */
+export const optionalAuthenticate = async (
+  req: Request,
+  _res: Response,
+  next: NextFunction
+) => {
+  const token = req.headers.authorization?.split(" ")[1];
+  if (!token) {
+    return next();
+  }
+
+  let decoded: { id: string; role: string; sid: string };
+  try {
+    decoded = jwt.verify(token, process.env.JWT_SECRET as string) as {
+      id: string;
+      role: string;
+      sid: string;
+    };
+  } catch {
+    return next();
+  }
+
+  try {
+    const session = await findSessionByTokenId(decoded.sid);
+    if (!session || session.is_revoked) {
+      return next();
+    }
+
+    const user = await findUserStatusAndRole(decoded.id);
+    if (!user || user.status !== "active") {
+      return next();
+    }
+
+    req.user = {
+      id: decoded.id,
+      role: user.role,
+      sid: decoded.sid,
+    };
+  } catch (error) {
+    console.error("optionalAuthenticate DB error:", error);
+  }
+
+  next();
 };

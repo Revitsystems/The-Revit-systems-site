@@ -4,10 +4,11 @@ import {
   getPostViewsByPostId,
   getPostViewSummary,
   getReferrerStatsByPostId,
+  getAnalyticsOverview,
 } from "@/models/postViewsModel.js";
 import { DeviceType, RecordPostViewInput } from "@/types/analytics.types.js";
 import { parsePagination, hasMorePage } from "@/utils/pagination.js";
-import { isValidRouteParam } from "@/utils/validate.js";
+import { isValidUuid } from "@/utils/validate.js";
 import { pickDefined } from "@/utils/pickDefined.js";
 
 const VALID_DEVICE_TYPES: DeviceType[] = ["desktop", "mobile", "tablet"];
@@ -28,7 +29,7 @@ const resolveDeviceType = (raw: unknown): DeviceType | undefined => {
 export const trackPostView = async (req: Request, res: Response) => {
   const { postId } = req.params;
 
-  if (!isValidRouteParam(postId)) {
+  if (!isValidUuid(postId)) {
     return res.status(400).json({ message: "Invalid post ID" });
   }
 
@@ -36,7 +37,10 @@ export const trackPostView = async (req: Request, res: Response) => {
 
   const input: RecordPostViewInput = {
     postId,
-    ...pickDefined({ viewId, visitorId }),
+    ...pickDefined({
+      viewId: isValidUuid(viewId) ? viewId : undefined,
+      visitorId: typeof visitorId === "string" ? visitorId.slice(0, 128) : undefined,
+    }),
   };
 
   if (typeof req.ip === "string") {
@@ -56,8 +60,12 @@ export const trackPostView = async (req: Request, res: Response) => {
     input.deviceType = resolvedDevice;
   }
 
-  if (typeof sessionDuration === "number") {
-    input.sessionDuration = sessionDuration;
+  if (
+    typeof sessionDuration === "number" &&
+    Number.isFinite(sessionDuration) &&
+    sessionDuration >= 0
+  ) {
+    input.sessionDuration = Math.floor(sessionDuration);
   }
 
   try {
@@ -75,7 +83,7 @@ export const trackPostView = async (req: Request, res: Response) => {
 export const fetchPostViews = async (req: Request, res: Response) => {
   const { postId } = req.params;
 
-  if (!isValidRouteParam(postId)) {
+  if (!isValidUuid(postId)) {
     return res.status(400).json({ message: "Invalid post ID" });
   }
 
@@ -96,7 +104,7 @@ export const fetchPostViews = async (req: Request, res: Response) => {
 export const fetchPostViewSummary = async (req: Request, res: Response) => {
   const { postId } = req.params;
 
-  if (!isValidRouteParam(postId)) {
+  if (!isValidUuid(postId)) {
     return res.status(400).json({ message: "Invalid post ID" });
   }
 
@@ -115,7 +123,7 @@ export const fetchPostViewSummary = async (req: Request, res: Response) => {
 export const fetchReferrerStats = async (req: Request, res: Response) => {
   const { postId } = req.params;
 
-  if (!isValidRouteParam(postId)) {
+  if (!isValidUuid(postId)) {
     return res.status(400).json({ message: "Invalid post ID" });
   }
 
@@ -124,6 +132,25 @@ export const fetchReferrerStats = async (req: Request, res: Response) => {
     res.json(stats);
   } catch (error) {
     console.error("fetchReferrerStats error:", error);
+    res.status(500).json({ message: "Internal server error" });
+  }
+};
+
+// ============================================
+// GET /analytics/overview?period=30  (admin/editor)
+// ============================================
+export const fetchAnalyticsOverview = async (req: Request, res: Response) => {
+  const rawPeriod = Number(req.query.period);
+  const period =
+    Number.isFinite(rawPeriod) && rawPeriod >= 1
+      ? Math.min(Math.floor(rawPeriod), 365)
+      : 30;
+
+  try {
+    const overview = await getAnalyticsOverview(period);
+    res.json({ period, ...overview });
+  } catch (error) {
+    console.error("fetchAnalyticsOverview error:", error);
     res.status(500).json({ message: "Internal server error" });
   }
 };

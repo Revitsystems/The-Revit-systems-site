@@ -3,6 +3,11 @@
   const menuOverlay = document.getElementById("menuOverlay");
   const navMenu = document.getElementById("navMenu");
   const menuCloseBtn = document.getElementById("menuCloseBtn");
+
+  if (!menuToggleBtn || !menuOverlay || !navMenu || !menuCloseBtn) {
+    return;
+  }
+
   const firstNavLink = navMenu.querySelector(".menu-nav a");
 
   function openMenu() {
@@ -49,66 +54,62 @@ theFooterPageNote.forEach((element) => {
     "Empowering Africa’s businesses, redefining the global stage.";
 });
 
-const newsForm = document.querySelector(".rv-news-form");
-const emailInput = document.getElementById("user-email");
-const feedback = document.getElementById("newsletterFeedback");
-
-const isValidEmail = (email) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
-
-const form = document.getElementById("newsForm");
-
 const btn = document.getElementById("getStartedBtn");
-
-btn.addEventListener("click", () => {
-  btn.disabled = true;
-  btn.innerHTML = `
+if (btn) {
+  btn.addEventListener("click", () => {
+    btn.disabled = true;
+    btn.innerHTML = `
   <span class="spinner"></span>
   Loading...
 `;
 
-  setTimeout(() => {
-    btn.disabled = false;
-    btn.innerHTML = "Get Started";
-  }, 10000); // 10 seconds
-});
+    setTimeout(() => {
+      btn.disabled = false;
+      btn.innerHTML = "Get Started";
+    }, 10000); // 10 seconds
+  });
+}
 
 //===================================================
 //======== consultation button ======================
 //===================================================
-document.querySelector("#consultBtn").addEventListener("click", (e) => {
-  consultBtn.disabled = true;
-  consultBtn.innerHTML = `
+const consultBtn = document.querySelector("#consultBtn");
+if (consultBtn) {
+  consultBtn.addEventListener("click", (e) => {
+    consultBtn.disabled = true;
+    consultBtn.innerHTML = `
   <span class="spinner"></span>
   Loading...
 `;
 
-  e.preventDefault();
+    e.preventDefault();
 
-  const email = "revitsystems@gmail.com";
-  const subject = "Consultation Request";
-  const body = "Hello Revit Systems,\n\nI would like to book a consultation.";
+    const email = "revitsystems@gmail.com";
+    const subject = "Consultation Request";
+    const body = "Hello Revit Systems,\n\nI would like to book a consultation.";
 
-  const mailtoLink = `mailto:${email}?subject=${encodeURIComponent(
-    subject
-  )}&body=${encodeURIComponent(body)}`;
-  const gmailLink = `https://mail.google.com/mail/?view=cm&fs=1&to=${email}&su=${encodeURIComponent(
-    subject
-  )}&body=${encodeURIComponent(body)}`;
+    const mailtoLink = `mailto:${email}?subject=${encodeURIComponent(
+      subject
+    )}&body=${encodeURIComponent(body)}`;
+    const gmailLink = `https://mail.google.com/mail/?view=cm&fs=1&to=${email}&su=${encodeURIComponent(
+      subject
+    )}&body=${encodeURIComponent(body)}`;
 
-  try {
-    window.location.href = mailtoLink;
+    try {
+      window.location.href = mailtoLink;
 
-    // As a fallback, after a short delay, open Gmail in a new tab
-    setTimeout(() => {
+      // As a fallback, after a short delay, open Gmail in a new tab
+      setTimeout(() => {
+        window.open(gmailLink, "_blank");
+      }, 1000);
+    } catch (err) {
+      // If mailto fails outright, go straight to Gmail
       window.open(gmailLink, "_blank");
-    }, 1000);
-  } catch (err) {
-    // If mailto fails outright, go straight to Gmail
-    window.open(gmailLink, "_blank");
-  }
+    }
 
-  setTimeout(() => {
-    consultBtn.disabled = false;
-    consultBtn.innerHTML = "consult";
-  }, 10000); // 10 seconds
-});
+    setTimeout(() => {
+      consultBtn.disabled = false;
+      consultBtn.innerHTML = "consult";
+    }, 10000); // 10 seconds
+  });
+}

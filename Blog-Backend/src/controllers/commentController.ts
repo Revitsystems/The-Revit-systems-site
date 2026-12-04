@@ -17,7 +17,7 @@ import {
 } from "@/types/comment.types.js";
 import { notifyRoles, notifyUser } from "@/services/notificationService.js";
 import { parsePagination, hasMorePage } from "@/utils/pagination.js";
-import { isValidRouteParam } from "@/utils/validate.js";
+import { isValidEmail, isValidUuid } from "@/utils/validate.js";
 import { pickDefined } from "@/utils/pickDefined.js";
 import { COMMENT_STATUSES, isCommentStatus } from "@/utils/constants.js";
 import { sanitize } from "@/utils/sanitize.js";
@@ -35,7 +35,7 @@ export const fetchApprovedComments = async (req: Request, res: Response) => {
   const { postId } = req.params;
   const { limit, offset } = parsePagination(req);
 
-  if (!isValidRouteParam(postId)) {
+  if (!isValidUuid(postId)) {
     return res.status(400).json({ message: "Invalid post ID" });
   }
 
@@ -54,7 +54,7 @@ export const fetchApprovedComments = async (req: Request, res: Response) => {
 export const fetchCommentReplies = async (req: Request, res: Response) => {
   const { id } = req.params;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid comment ID" });
   }
 
@@ -94,7 +94,7 @@ export const postStaffComment = async (req: Request, res: Response) => {
   const { postId } = req.params;
   const { commentText, parentId } = req.body;
 
-  if (!isValidRouteParam(postId)) {
+  if (!isValidUuid(postId)) {
     return res.status(400).json({ message: "Invalid post ID" });
   }
 
@@ -106,12 +106,18 @@ export const postStaffComment = async (req: Request, res: Response) => {
     return res.status(400).json({ message: "commentText is required" });
   }
 
-  // CHANGED: comment text was previously trimmed but never sanitized,
-  // unlike authController.ts's register/updateCurrentUser, even though
-  // comment text is user-supplied text that ends up rendered elsewhere.
+  if (parentId !== undefined && parentId !== null && !isValidUuid(parentId)) {
+    return res.status(400).json({ message: "Invalid parent comment ID" });
+  }
+
+  const cleanText = sanitize(commentText.trim());
+  if (!cleanText) {
+    return res.status(400).json({ message: "commentText is required" });
+  }
+
   const input: CreateStaffCommentInput = {
     postId,
-    commentText: sanitize(commentText.trim()),
+    commentText: cleanText,
     ...pickDefined({ parentId }),
   };
 
@@ -131,14 +137,14 @@ export const postGuestComment = async (req: Request, res: Response) => {
   const { postId } = req.params;
   const { visitorName, visitorEmail, commentText, parentId } = req.body;
 
-  if (!isValidRouteParam(postId)) {
+  if (!isValidUuid(postId)) {
     return res.status(400).json({ message: "Invalid post ID" });
   }
 
   if (
     !visitorName ||
     typeof visitorName !== "string" ||
-    visitorName.trim().length === 0
+    sanitize(visitorName).length === 0
   ) {
     return res.status(400).json({ message: "visitorName is required" });
   }
@@ -146,18 +152,35 @@ export const postGuestComment = async (req: Request, res: Response) => {
   if (
     !commentText ||
     typeof commentText !== "string" ||
-    commentText.trim().length === 0
+    sanitize(commentText).length === 0
   ) {
     return res.status(400).json({ message: "commentText is required" });
   }
 
-  // CHANGED: same sanitize gap as postStaffComment above — guest input in
-  // particular should never reach the DB/frontend unsanitized.
+  if (
+    visitorEmail !== undefined &&
+    visitorEmail !== null &&
+    String(visitorEmail).trim() !== "" &&
+    !isValidEmail(visitorEmail)
+  ) {
+    return res.status(400).json({ message: "Invalid visitorEmail" });
+  }
+
+  if (parentId !== undefined && parentId !== null && !isValidUuid(parentId)) {
+    return res.status(400).json({ message: "Invalid parent comment ID" });
+  }
+
   const input: CreateGuestCommentInput = {
     postId,
     visitorName: sanitize(visitorName.trim()),
     commentText: sanitize(commentText.trim()),
-    ...pickDefined({ visitorEmail, parentId }),
+    ...pickDefined({
+      visitorEmail:
+        typeof visitorEmail === "string"
+          ? visitorEmail.trim().toLowerCase()
+          : undefined,
+      parentId,
+    }),
   };
 
   try {
@@ -186,7 +209,7 @@ export const moderateComment = async (req: Request, res: Response) => {
   const { id } = req.params;
   const { status } = req.body;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid comment ID" });
   }
 
@@ -236,15 +259,13 @@ export const replyToComment = async (req: Request, res: Response) => {
   const { id: parentId } = req.params;
   const { commentText } = req.body;
 
-  if (!isValidRouteParam(parentId)) {
+  if (!isValidUuid(parentId)) {
     return res.status(400).json({ message: "Invalid comment ID" });
   }
 
-  if (
-    !commentText ||
-    typeof commentText !== "string" ||
-    commentText.trim().length === 0
-  ) {
+  const cleanReply =
+    typeof commentText === "string" ? sanitize(commentText.trim()) : "";
+  if (!cleanReply) {
     return res.status(400).json({ message: "commentText is required" });
   }
 
@@ -258,7 +279,7 @@ export const replyToComment = async (req: Request, res: Response) => {
     const reply = await createStaffComment(
       {
         postId: parentComment.post_id,
-        commentText: commentText.trim(),
+        commentText: cleanReply,
         parentId,
       },
       req.user!.id
@@ -279,7 +300,7 @@ export const replyToComment = async (req: Request, res: Response) => {
 export const removeComment = async (req: Request, res: Response) => {
   const { id } = req.params;
 
-  if (!isValidRouteParam(id)) {
+  if (!isValidUuid(id)) {
     return res.status(400).json({ message: "Invalid comment ID" });
   }
 
